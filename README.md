@@ -58,7 +58,7 @@ A packing job flows like this:
 
 ## Running locally
 
-Prerequisites: **JDK 21** (Gradle runs on it and downloads the Java 25 toolchain automatically) and **Docker**, which the build also needs for jOOQ code generation and Testcontainers.
+Prerequisites: **JDK 25** and **Docker**, which the build also needs for jOOQ code generation and Testcontainers.
 
 ```bash
 cp .env.example .env
