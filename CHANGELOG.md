@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.10.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.9.0...v1.10.0) (2026-11-29)
+
+
+### Features
+
+* write the packing result off the critical path ([#114](https://github.com/Peczenko/3d-packing-backend/issues/114)) ([494c3d4](https://github.com/Peczenko/3d-packing-backend/commit/494c3d48a121874b2f6ca180eb0b6aaeffc0cca4))
+
+
+### CI/CD
+
+* run gradle on jdk 25 ([#121](https://github.com/Peczenko/3d-packing-backend/issues/121)) ([659215b](https://github.com/Peczenko/3d-packing-backend/commit/659215bdf6e60ecb46397901be3630321dd2070c))
+
+
+### Chores & Dependencies
+
+* **deps:** bump com.azure.spring:spring-cloud-azure-dependencies ([#69](https://github.com/Peczenko/3d-packing-backend/issues/69)) ([5cbf824](https://github.com/Peczenko/3d-packing-backend/commit/5cbf8247f913bb5f1bb8ad7b4e3dc6f088eedbef))
+* **deps:** bump github.com/klauspost/compress in /worker ([#120](https://github.com/Peczenko/3d-packing-backend/issues/120)) ([421afd1](https://github.com/Peczenko/3d-packing-backend/commit/421afd1a13d420769bd06941e403479bc3711da2))
+* **deps:** bump gradle-wrapper from 9.7.0 to 9.9.1 ([#72](https://github.com/Peczenko/3d-packing-backend/issues/72)) ([81ee6b6](https://github.com/Peczenko/3d-packing-backend/commit/81ee6b6b1bd0f65b95db1771b24b093aaee0ed03))
+* **deps:** bump io.netty:netty-bom from 4.2.15.Final to 4.2.21.Final ([#77](https://github.com/Peczenko/3d-packing-backend/issues/77)) ([a55ca5a](https://github.com/Peczenko/3d-packing-backend/commit/a55ca5a2c7424a9d678aef80c9456759cef900ba))
+* **deps:** bump org.postgresql:postgresql from 42.7.13 to 42.7.14 ([#76](https://github.com/Peczenko/3d-packing-backend/issues/76)) ([031d3c4](https://github.com/Peczenko/3d-packing-backend/commit/031d3c44ccb4b4dfbea2f210a24d71c3c8ba774b))
+* merge master into dev ([a72fbae](https://github.com/Peczenko/3d-packing-backend/commit/a72fbae3beb2a163c0d96ff988687ddb17f19078))
+
 ## [1.9.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.8.0...v1.9.0) (2026-11-16)
 
 
