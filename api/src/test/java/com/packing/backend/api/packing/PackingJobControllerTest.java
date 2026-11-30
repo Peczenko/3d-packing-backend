@@ -16,6 +16,7 @@ import com.packing.backend.core.packing.PackingInputSchemaChangedException;
 import com.packing.backend.core.packing.PackingJobInputView;
 import com.packing.backend.core.packing.PackingJobListCriteria;
 import com.packing.backend.core.packing.PackingJobView;
+import com.packing.backend.core.packing.PackingQuotaExceededException;
 import com.packing.backend.core.shared.Page;
 import com.packing.backend.core.shared.SortDirection;
 import com.packing.backend.domain.packing.PackingJobStatus;
@@ -39,6 +40,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -86,6 +88,45 @@ class PackingJobControllerTest {
     }
 
     @Test
+    void aQueuedJobShowsItsPlaceInTheQueueAndHowManyJobsAreRunning() throws Exception {
+        authenticate();
+        UUID jobId = UUID.randomUUID();
+        when(jobs.get(any())).thenReturn(view(jobId, new PackingJobView.QueuePosition(3, 2)));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/packing-jobs/{jobId}", PROJECT_ID, jobId))
+               .andExpect(status().isOk())
+               .andExpect(jsonPath("$.queuePosition").value(3))
+               .andExpect(jsonPath("$.jobsRunning").value(2));
+    }
+
+    @Test
+    void createAnswers429WithRetryAfterWhenTheHourlyLimitIsReached() throws Exception {
+        authenticate();
+        when(jobs.create(any())).thenThrow(new PackingQuotaExceededException("You can start at most 10 packing jobs per hour. Try again in 2 minutes.",
+                                                                             Duration.ofSeconds(90)));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/packing-jobs", PROJECT_ID)
+                                                                                     .contentType(MediaType.APPLICATION_JSON)
+                                                                                     .content(BODY))
+               .andExpect(status().isTooManyRequests())
+               .andExpect(header().string("Retry-After", "90"))
+               .andExpect(jsonPath("$.title").value("Packing limit reached"))
+               .andExpect(jsonPath("$.detail").value("You can start at most 10 packing jobs per hour. Try again in 2 minutes."));
+    }
+
+    @Test
+    void createAnswers429WithoutRetryAfterWhenTooManyJobsAreWaitingOrRunning() throws Exception {
+        authenticate();
+        when(jobs.create(any())).thenThrow(new PackingQuotaExceededException("You already have 2 packing jobs waiting or running.", null));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/packing-jobs", PROJECT_ID)
+                                                                                     .contentType(MediaType.APPLICATION_JSON)
+                                                                                     .content(BODY))
+               .andExpect(status().isTooManyRequests())
+               .andExpect(header().doesNotExist("Retry-After"));
+    }
+
+    @Test
     void createPassesTheBodyThroughAndAnswers202WithTheStoredInput() throws Exception {
         authenticate();
         UUID jobId = UUID.randomUUID();
@@ -97,6 +138,7 @@ class PackingJobControllerTest {
                .andExpect(status().isAccepted())
                .andExpect(header().string("Location", containsString("/packing-jobs/" + jobId)))
                .andExpect(jsonPath("$.status").value("QUEUED"))
+               .andExpect(jsonPath("$.queuePosition").value(nullValue()))
                .andExpect(jsonPath("$.maxRuntimeSeconds").doesNotExist())
                .andExpect(jsonPath("$.input.schemaVersion").value(1))
                .andExpect(jsonPath("$.input.maxRuntimeSeconds").value(120))
@@ -183,7 +225,8 @@ class PackingJobControllerTest {
                                                                0,
                                                                List.of(),
                                                                INPUT,
-                                                               PackingPreview.NONE));
+                                                               PackingPreview.NONE,
+                                                               null));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/packing-jobs/{jobId}/cancel", PROJECT_ID, jobId))
                .andExpect(status().isOk())
@@ -223,7 +266,8 @@ class PackingJobControllerTest {
                                                    0,
                                                    List.of(),
                                                    null,
-                                                   PackingPreview.NONE);
+                                                   PackingPreview.NONE,
+                                                   null);
         when(jobs.get(any())).thenReturn(legacy);
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/packing-jobs/{jobId}", PROJECT_ID, jobId))
@@ -415,7 +459,8 @@ class PackingJobControllerTest {
                                                             2,
                                                             List.of(new ResultBin(7, "1".repeat(64)), new ResultBin(5, "2".repeat(64))),
                                                             INPUT,
-                                                            PackingPreview.PENDING));
+                                                            PackingPreview.PENDING,
+                                                            null));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/packing-jobs/{jobId}", PROJECT_ID, jobId))
                .andExpect(status().isOk())
@@ -452,7 +497,8 @@ class PackingJobControllerTest {
                                                             2,
                                                             List.of(),
                                                             INPUT,
-                                                            preview));
+                                                            preview,
+                                                            null));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/packing-jobs/{jobId}", PROJECT_ID, jobId))
                .andExpect(status().isOk())
@@ -490,7 +536,8 @@ class PackingJobControllerTest {
                                                             2,
                                                             List.of(new ResultBin(7, "1".repeat(64)), new ResultBin(5, "2".repeat(64))),
                                                             INPUT,
-                                                            preview));
+                                                            preview,
+                                                            null));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/packing-jobs/{jobId}", PROJECT_ID, jobId))
                .andExpect(status().isOk())
@@ -565,6 +612,10 @@ class PackingJobControllerTest {
     }
 
     private static PackingJobView view(UUID jobId) {
+        return view(jobId, null);
+    }
+
+    private static PackingJobView view(UUID jobId, PackingJobView.QueuePosition queue) {
         return new PackingJobView(jobId,
                                   PROJECT_ID,
                                   PackingJobStatus.QUEUED,
@@ -582,6 +633,7 @@ class PackingJobControllerTest {
                                   0,
                                   List.of(),
                                   INPUT,
-                                  PackingPreview.NONE);
+                                  PackingPreview.NONE,
+                                  queue);
     }
 }

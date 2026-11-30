@@ -1,7 +1,9 @@
 package com.packing.backend.infra.persistence.packing;
 
 import com.packing.backend.core.packing.PackingJobView;
+import com.packing.backend.core.packing.PackingJobView.QueuePosition;
 import com.packing.backend.core.packing.PackingJobListCriteria;
+import com.packing.backend.core.packing.PackingUsage;
 import com.packing.backend.core.shared.InstantRange;
 import com.packing.backend.core.shared.Page;
 import com.packing.backend.core.shared.PageRequest;
@@ -21,6 +23,7 @@ import com.packing.backend.domain.user.Email;
 import com.packing.backend.domain.user.FirebaseUid;
 import com.packing.backend.domain.user.User;
 import com.packing.backend.domain.user.UserId;
+import com.packing.backend.domain.user.UserRole;
 import com.packing.backend.domain.user.Username;
 import com.packing.backend.infra.TestcontainersConfiguration;
 import com.packing.backend.infra.persistence.project.JooqProjectRepository;
@@ -33,6 +36,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jooq.JooqTest;
 import org.springframework.context.annotation.Import;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
@@ -40,6 +44,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.packing.backend.infra.persistence.jooq.tables.PackingJobs.PACKING_JOBS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @JooqTest
@@ -504,6 +509,97 @@ class JooqPackingJobFinderIT {
 
         assertThat(finder().latestOwnInProject(projectA, user)).isEmpty();
         assertThat(finder().latestInProject(projectA)).isEmpty();
+    }
+
+    @Test
+    void aQueuedJobCountsTheQueuedJobsAheadOfItInEveryProjectAndTheJobsRunning() {
+        int queuedBefore = count(PackingJobStatus.QUEUED);
+        int runningBefore = count(PackingJobStatus.RUNNING);
+        UserId other = persistUser("packing-other");
+        Instant base = Instant.parse("2100-01-01T00:00:00Z");
+        queued(projectB, other, base);
+        persistJob(projectA, PackingJobStatus.RUNNING, 60, "Engine 2.0", base.minusSeconds(60), base, null, null, null, null);
+        persistJob(projectA, PackingJobStatus.SUCCEEDED, 60, "Engine 2.0", base.minusSeconds(120), base, base, "packed.obj", 10L, null);
+        PackingJob mine = queued(projectA, user, base.plusSeconds(1));
+        queued(projectA, user, base.plusSeconds(2));
+
+        assertThat(finder().detailInProject(projectA, mine.id())).hasValueSatisfying(view -> assertThat(view.queue()).isEqualTo(
+                                                                                                                                new QueuePosition(queuedBefore + 2,
+                                                                                                                                                  runningBefore + 1)));
+        assertThat(finder().listInProject(projectA, criteria(new PageRequest(0, 10)))
+                           .content())
+                                      .extracting(PackingJobView::queue)
+                                      .containsExactly(new QueuePosition(queuedBefore + 3, runningBefore + 1),
+                                                       new QueuePosition(queuedBefore + 2, runningBefore + 1),
+                                                       null,
+                                                       null);
+    }
+
+    @Test
+    void queuedJobsCreatedAtTheSameInstantQueueInJobIdOrder() {
+        int queuedBefore = count(PackingJobStatus.QUEUED);
+        Instant createdAt = Instant.parse("2100-01-01T00:00:00Z");
+        PackingJobId smallerId = new PackingJobId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        PackingJobId largerId = new PackingJobId(UUID.fromString("00000000-0000-0000-0000-000000000002"));
+        persistJob(projectA, largerId, createdAt);
+        persistJob(projectA, smallerId, createdAt);
+
+        assertThat(finder().detailInProject(projectA, smallerId)).hasValueSatisfying(view -> assertThat(view.queue()
+                                                                                                            .position()).isEqualTo(queuedBefore + 1));
+        assertThat(finder().detailInProject(projectA, largerId)).hasValueSatisfying(view -> assertThat(view.queue()
+                                                                                                           .position()).isEqualTo(queuedBefore + 2));
+    }
+
+    @Test
+    void aJobThatIsNotQueuedHasNoQueuePosition() {
+        Instant base = now();
+        PackingJob running = persistJob(projectA, PackingJobStatus.RUNNING, 60, "Engine 2.0", base, base, null, null, null, null);
+
+        assertThat(finder().detailInProject(projectA, running.id())).hasValueSatisfying(view -> assertThat(view.queue()).isNull());
+    }
+
+    @Test
+    void usageCountsTheCallersJobsWaitingOrRunningInEveryProjectAndListsTheJobsStartedInTheWindow() {
+        UserId other = persistUser("packing-other");
+        Instant now = now();
+        Instant windowStart = now.minus(Duration.ofHours(1));
+        queued(projectA, user, now.minusSeconds(10));
+        queued(projectB, user, now.minusSeconds(20));
+        persistJob(projectA, PackingJobStatus.RUNNING, 60, "Engine 2.0", now.minusSeconds(30), now, null, null, null, null);
+        persistJob(projectA, PackingJobStatus.SUCCEEDED, 60, "Engine 2.0", now.minusSeconds(40), now, now, "packed.obj", 10L, null);
+        PackingJob cancelled = queued(projectA, user, now.minusSeconds(50));
+        cancelled.cancel(now);
+        persist(cancelled);
+        queued(projectA, user, windowStart.minusSeconds(1));
+        queued(projectA, other, now.minusSeconds(5));
+
+        PackingUsage usage = finder().usageOf(user, windowStart);
+
+        assertThat(usage.role()).isEqualTo(UserRole.USER);
+        assertThat(usage.activeJobs()).isEqualTo(4);
+        assertThat(usage.createdInWindow()).containsExactly(now.minusSeconds(50),
+                                                            now.minusSeconds(40),
+                                                            now.minusSeconds(30),
+                                                            now.minusSeconds(20),
+                                                            now.minusSeconds(10));
+    }
+
+    @Test
+    void usageReadsTheRoleFromTheDatabase() {
+        User admin = User.register(new FirebaseUid("packing-admin"),
+                                   new Email("packing-admin@example.com"),
+                                   new Username("packing-admin"),
+                                   "Packing Admin",
+                                   now());
+        admin.assignRole(UserRole.ADMIN, now());
+        new JooqUserRepository(dsl, new AggregateWriter(dsl)).save(admin);
+
+        assertThat(finder().usageOf(admin.id(), now())
+                           .role()).isEqualTo(UserRole.ADMIN);
+    }
+
+    private int count(PackingJobStatus status) {
+        return dsl.fetchCount(PACKING_JOBS, PACKING_JOBS.STATUS.eq(status));
     }
 
     private UserId persistUser(String name) {

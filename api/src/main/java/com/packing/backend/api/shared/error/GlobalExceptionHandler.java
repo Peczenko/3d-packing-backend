@@ -5,6 +5,7 @@ import com.packing.backend.core.notification.ServerErrorReport;
 import com.packing.backend.core.notification.port.out.ErrorAlerter;
 import com.packing.backend.core.packing.PackingInputInvalidException;
 import com.packing.backend.core.packing.PackingInputRejectedException;
+import com.packing.backend.core.packing.PackingQuotaExceededException;
 import com.packing.backend.core.shared.ConcurrentUpdateException;
 import com.packing.backend.core.shared.ExternalServiceException;
 import com.packing.backend.domain.shared.DomainRuleViolationException;
@@ -79,6 +80,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = problem(HttpStatus.UNPROCESSABLE_ENTITY, "Request rejected", e.getMessage(), request);
         problem.setProperty("errors", e.errors());
         return problem;
+    }
+
+    @ExceptionHandler(PackingQuotaExceededException.class)
+    public ResponseEntity<ProblemDetail> handlePackingQuotaExceeded(PackingQuotaExceededException e, HttpServletRequest request) {
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS);
+        e.retryAfter()
+         .ifPresent(wait -> response.header(HttpHeaders.RETRY_AFTER, Long.toString(wait.toSeconds())));
+        return response.body(problem(HttpStatus.TOO_MANY_REQUESTS, "Packing limit reached", e.getMessage(), request));
     }
 
     @ExceptionHandler(ConcurrentUpdateException.class)

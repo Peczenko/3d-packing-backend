@@ -31,6 +31,7 @@ import com.packing.backend.core.shared.Page;
 import com.packing.backend.core.shared.InstantRange;
 import com.packing.backend.core.shared.PageRequest;
 import com.packing.backend.core.shared.SortDirection;
+import com.packing.backend.core.shared.port.out.ActiveUserLookup;
 import com.packing.backend.core.shared.port.out.DomainEventPublisher;
 import com.packing.backend.domain.file.Checksum;
 import com.packing.backend.domain.file.FileId;
@@ -64,6 +65,8 @@ import com.packing.backend.domain.shared.ResourceConflictException;
 import com.packing.backend.domain.shared.ResourceNotFoundException;
 import com.packing.backend.domain.user.FirebaseUid;
 import com.packing.backend.domain.user.UserId;
+import com.packing.backend.domain.user.UserNotFoundException;
+import com.packing.backend.domain.user.UserRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,6 +80,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -118,6 +122,8 @@ class PackingJobApplicationServiceTest {
                                                                                               SortDirection.DESC);
 
     private static final SchemaDocument SCHEMA_V1 = new SchemaDocument(1, "{}", "e".repeat(64));
+    private static final PackingQuota   QUOTA     = new PackingQuota(2, 10, 600);
+    private static final Instant        WINDOW    = NOW.minus(Duration.ofHours(1));
 
     @Mock
     private PackingJobRepository    repository;
@@ -133,6 +139,8 @@ class PackingJobApplicationServiceTest {
     private PackingInputSchema      schema;
     @Mock
     private FileRepository          files;
+    @Mock
+    private ActiveUserLookup        activeUsers;
 
     private PackingJobApplicationService service;
 
@@ -145,6 +153,8 @@ class PackingJobApplicationServiceTest {
                                                    artifacts,
                                                    schema,
                                                    files,
+                                                   activeUsers,
+                                                   QUOTA,
                                                    Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -153,6 +163,7 @@ class PackingJobApplicationServiceTest {
         StoredFile bunny = file(PROJECT_ID, "bunny.obj");
         PackingJobView expected = view(UUID.randomUUID(), PROJECT_ID.value());
         givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.USER, 0);
         when(schema.validate(BODY)).thenReturn(validated(new RequestedItem(bunny.id(), 3)));
         when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
         when(files.findById(bunny.id())).thenReturn(Optional.of(bunny));
@@ -161,7 +172,11 @@ class PackingJobApplicationServiceTest {
         PackingJobView result = service.create(create());
 
         ArgumentCaptor<PackingJob> saved = ArgumentCaptor.forClass(PackingJob.class);
-        InOrder order = inOrder(repository, events);
+        InOrder order = inOrder(repository, finder, events);
+        order.verify(repository)
+             .lockSubmissionsBy(USER_ID);
+        order.verify(finder)
+             .usageOf(USER_ID, WINDOW);
         order.verify(repository)
              .save(saved.capture());
         order.verify(events)
@@ -182,6 +197,7 @@ class PackingJobApplicationServiceTest {
     void createPacksTheConvertedObjOfAModelUploadedInAnotherFormat() {
         StoredFile bracket = file(PROJECT_ID, "bracket.stl");
         givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.USER, 0);
         when(schema.validate(BODY)).thenReturn(validated(new RequestedItem(bracket.id(), 2)));
         when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
         when(files.findById(bracket.id())).thenReturn(Optional.of(bracket));
@@ -248,6 +264,107 @@ class PackingJobApplicationServiceTest {
                                                                                                                                     "bracket.stl was uploaded before STL models were converted to OBJ; upload it again to pack it")));
         verify(repository, never()).save(any());
         verify(events, never()).publishAll(any());
+    }
+
+    @Test
+    void createIsRefusedOnceTheCallerHasTheMostJobsWaitingOrRunning() {
+        StoredFile bunny = file(PROJECT_ID, "bunny.obj");
+        givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.USER, 2);
+        when(schema.validate(BODY)).thenReturn(validated(new RequestedItem(bunny.id(), 1)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(files.findById(bunny.id())).thenReturn(Optional.of(bunny));
+
+        assertThatThrownBy(() -> service.create(create())).isInstanceOf(PackingQuotaExceededException.class);
+
+        verify(repository, never()).save(any());
+        verify(events, never()).publishAll(any());
+    }
+
+    @Test
+    void createIsRefusedOnceTheCallerStartedTheHourlyLimit() {
+        StoredFile bunny = file(PROJECT_ID, "bunny.obj");
+        givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.USER,
+                   0,
+                   Collections.nCopies(10, NOW.minusSeconds(1_800))
+                              .toArray(Instant[]::new));
+        when(schema.validate(BODY)).thenReturn(validated(new RequestedItem(bunny.id(), 1)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(files.findById(bunny.id())).thenReturn(Optional.of(bunny));
+
+        assertThatThrownBy(() -> service.create(create()))
+                                                          .isInstanceOfSatisfying(PackingQuotaExceededException.class,
+                                                                                  e -> assertThat(e.retryAfter()).contains(Duration.ofMinutes(30)));
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void createRefusesATimeLimitAboveTheCallersCap() {
+        StoredFile bunny = file(PROJECT_ID, "bunny.obj");
+        givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.USER, 0);
+        when(schema.validate(BODY)).thenReturn(new ValidatedInput(1, List.of(new RequestedItem(bunny.id(), 1)), 601, PARAMETERS));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(files.findById(bunny.id())).thenReturn(Optional.of(bunny));
+
+        assertThatThrownBy(() -> service.create(create()))
+                                                          .isInstanceOfSatisfying(PackingInputRejectedException.class,
+                                                                                  e -> assertThat(e.errors()).containsOnlyKeys("/maxRuntimeSeconds"));
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void createLetsAnAdminUseTheFullTimeLimitWithAnyNumberOfJobs() {
+        StoredFile bunny = file(PROJECT_ID, "bunny.obj");
+        givenAccess(ProjectPermission.WRITE);
+        givenUsage(UserRole.ADMIN, 9);
+        when(schema.validate(BODY)).thenReturn(new ValidatedInput(1,
+                                                                  List.of(new RequestedItem(bunny.id(), 1)),
+                                                                  PackingJob.MAX_RUNTIME_SECONDS,
+                                                                  PARAMETERS));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(files.findById(bunny.id())).thenReturn(Optional.of(bunny));
+        when(finder.detailInProject(eq(PROJECT_ID), any())).thenReturn(Optional.of(view(UUID.randomUUID(), PROJECT_ID.value())));
+
+        service.create(create());
+
+        ArgumentCaptor<PackingJob> saved = ArgumentCaptor.forClass(PackingJob.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue()
+                        .maxRuntimeSeconds()).isEqualTo(PackingJob.MAX_RUNTIME_SECONDS);
+    }
+
+    @Test
+    void createLooksAtTheQuotaOnlyAfterTheInputIsUsable() {
+        StoredFile foreign = file(OTHER_PROJECT_ID, "foreign.obj");
+        givenAccess(ProjectPermission.WRITE);
+        when(schema.validate(BODY)).thenReturn(validated(new RequestedItem(foreign.id(), 1)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(files.findById(foreign.id())).thenReturn(Optional.of(foreign));
+
+        assertThatThrownBy(() -> service.create(create())).isInstanceOf(PackingInputRejectedException.class);
+
+        verify(repository, never()).lockSubmissionsBy(any());
+        verify(finder, never()).usageOf(any(), any());
+    }
+
+    @Test
+    void quotaDescribesTheCallersUsageAgainstTheLimits() {
+        when(activeUsers.findActiveUser(new FirebaseUid(FIREBASE_UID))).thenReturn(Optional.of(USER_ID));
+        givenUsage(UserRole.USER, 1, NOW.minusSeconds(60));
+
+        assertThat(service.quota(FIREBASE_UID)).isEqualTo(new PackingQuotaView(true, 1, 2, 1, 10, 600, true, null));
+    }
+
+    @Test
+    void quotaOfAnUnknownCallerIsNotFound() {
+        when(activeUsers.findActiveUser(new FirebaseUid(FIREBASE_UID))).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.quota(FIREBASE_UID)).isInstanceOf(UserNotFoundException.class);
+        verifyNoInteractions(finder);
     }
 
     @Test
@@ -771,7 +888,7 @@ class PackingJobApplicationServiceTest {
         FileId bunnyId = FileId.generate();
         FileId goneId = FileId.generate();
         StoredFile renamed = StoredFile.upload(bunnyId, USER_ID, PROJECT_ID, new FileName("bunny-v2.obj"), 1_024, new Checksum("a".repeat(64)), NOW);
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.of(storedJob(jobId,
                                                                                               new PackingJobInputView.Item(bunnyId.value(), "bunny.obj", 3),
                                                                                               new PackingJobInputView.Item(goneId.value(), "gone.obj", 1))));
@@ -797,7 +914,7 @@ class PackingJobApplicationServiceTest {
     @Test
     void draftFallsBackToTheProjectsLatestJob() {
         UUID jobId = UUID.randomUUID();
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.empty());
         when(finder.latestInProject(PROJECT_ID)).thenReturn(Optional.of(storedJob(jobId)));
         when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
@@ -812,7 +929,7 @@ class PackingJobApplicationServiceTest {
 
     @Test
     void draftUsesTheSchemaDefaultsWhenTheProjectHasNoStructuredJob() {
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.empty());
         when(finder.latestInProject(PROJECT_ID)).thenReturn(Optional.empty());
         when(schema.defaults()).thenReturn(new Settings(60, new PackingParameters("{}")));
@@ -830,7 +947,7 @@ class PackingJobApplicationServiceTest {
     @Test
     void draftFromASelectedJobIgnoresTheCallersHistory() {
         UUID jobId = UUID.randomUUID();
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.of(storedJob(jobId)));
         when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
         when(schema.reconcile(any())).thenReturn(new Reconciled(new Settings(120, PARAMETERS), List.of("/maxRuntimeSeconds")));
@@ -846,7 +963,7 @@ class PackingJobApplicationServiceTest {
     @Test
     void draftFromAJobOutsideTheProjectIsNotFound() {
         UUID jobId = UUID.randomUUID();
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), jobId)))
@@ -856,7 +973,7 @@ class PackingJobApplicationServiceTest {
     @Test
     void draftFromALegacyJobIsAConflict() {
         UUID jobId = UUID.randomUUID();
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.of(view(jobId, PROJECT_ID.value())));
 
         assertThatThrownBy(() -> service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), jobId)))
@@ -868,7 +985,7 @@ class PackingJobApplicationServiceTest {
     void draftKeepsAModelThatWasConvertedToObj() {
         UUID jobId = UUID.randomUUID();
         StoredFile bracket = file(PROJECT_ID, "bracket.stl");
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.of(storedJob(jobId,
                                                                                               new PackingJobInputView.Item(bracket.id()
                                                                                                                                   .value(),
@@ -894,7 +1011,7 @@ class PackingJobApplicationServiceTest {
         UUID jobId = UUID.randomUUID();
         FileId bracketId = FileId.generate();
         StoredFile bracket = legacyFile(bracketId, PROJECT_ID, "bracket.stl");
-        givenReadAccess();
+        givenDraftAccess();
         when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.of(storedJob(jobId,
                                                                                               new PackingJobInputView.Item(bracketId.value(), "bracket.stl", 2))));
         when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
@@ -907,6 +1024,68 @@ class PackingJobApplicationServiceTest {
         assertThat(draft.input()
                         .items()).isEmpty();
         assertThat(draft.omittedItems()).containsExactly(new OmittedItem(bracketId.value(), "bracket.stl"));
+    }
+
+    @Test
+    void draftCapsAStoredTimeLimitAboveTheCallersCapAndReportsIt() {
+        UUID jobId = UUID.randomUUID();
+        givenDraftAccess();
+        when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.of(storedJob(jobId)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(schema.reconcile(any())).thenReturn(new Reconciled(new Settings(3_600, PARAMETERS), List.of()));
+        when(schema.document()).thenReturn(SCHEMA_V1);
+
+        PackingJobDraft draft = service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), jobId));
+
+        assertThat(draft.input()
+                        .maxRuntimeSeconds()).isEqualTo(600);
+        assertThat(draft.resetFields()).containsExactly("/maxRuntimeSeconds");
+    }
+
+    @Test
+    void draftReportsACappedTimeLimitOnceWhenTheSchemaAlsoResetIt() {
+        UUID jobId = UUID.randomUUID();
+        givenDraftAccess();
+        when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.of(storedJob(jobId)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(schema.reconcile(any())).thenReturn(new Reconciled(new Settings(3_600, PARAMETERS), List.of("/parameters/seed", "/maxRuntimeSeconds")));
+        when(schema.document()).thenReturn(SCHEMA_V1);
+
+        PackingJobDraft draft = service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), jobId));
+
+        assertThat(draft.resetFields()).containsExactly("/parameters/seed", "/maxRuntimeSeconds");
+    }
+
+    @Test
+    void draftKeepsAnAdminsLongTimeLimit() {
+        UUID jobId = UUID.randomUUID();
+        givenReadAccess();
+        givenUsage(UserRole.ADMIN, 0);
+        when(finder.detailInProject(PROJECT_ID, new PackingJobId(jobId))).thenReturn(Optional.of(storedJob(jobId)));
+        when(schema.acceptedFormats()).thenReturn(Set.of(ModelFormat.OBJ));
+        when(schema.reconcile(any())).thenReturn(new Reconciled(new Settings(3_600, PARAMETERS), List.of()));
+        when(schema.document()).thenReturn(SCHEMA_V1);
+
+        PackingJobDraft draft = service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), jobId));
+
+        assertThat(draft.input()
+                        .maxRuntimeSeconds()).isEqualTo(3_600);
+        assertThat(draft.resetFields()).isEmpty();
+    }
+
+    @Test
+    void draftCapsDefaultsAboveTheCallersCapWithoutReportingThem() {
+        givenDraftAccess();
+        when(finder.latestOwnInProject(PROJECT_ID, USER_ID)).thenReturn(Optional.empty());
+        when(finder.latestInProject(PROJECT_ID)).thenReturn(Optional.empty());
+        when(schema.defaults()).thenReturn(new Settings(900, new PackingParameters("{}")));
+        when(schema.document()).thenReturn(SCHEMA_V1);
+
+        PackingJobDraft draft = service.draft(new DraftQuery(FIREBASE_UID, PROJECT_ID.value(), null));
+
+        assertThat(draft.input()
+                        .maxRuntimeSeconds()).isEqualTo(600);
+        assertThat(draft.resetFields()).isEmpty();
     }
 
     @Test
@@ -935,11 +1114,21 @@ class PackingJobApplicationServiceTest {
                                   0,
                                   List.of(),
                                   new PackingJobInputView(1, 120, PARAMETERS.json(), List.of(items)),
-                                  PackingPreview.PENDING);
+                                  PackingPreview.PENDING,
+                                  null);
     }
 
     private void givenReadAccess() {
         givenAccess(ProjectPermission.READ);
+    }
+
+    private void givenDraftAccess() {
+        givenReadAccess();
+        givenUsage(UserRole.USER, 0);
+    }
+
+    private void givenUsage(UserRole role, int activeJobs, Instant... createdInWindow) {
+        when(finder.usageOf(USER_ID, WINDOW)).thenReturn(new PackingUsage(role, activeJobs, List.of(createdInWindow)));
     }
 
     private void givenAccess(ProjectPermission permission) {
@@ -1016,7 +1205,8 @@ class PackingJobApplicationServiceTest {
                                   0,
                                   List.of(),
                                   null,
-                                  PackingPreview.NONE);
+                                  PackingPreview.NONE,
+                                  null);
     }
 
     private static PackingJob job(UUID id, ProjectId projectId, PackingJobStatus status) {

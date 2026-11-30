@@ -11,7 +11,11 @@ public class PackingInputRejectedException extends DomainRuleViolationException 
     private final Map<String, String> errors;
 
     public PackingInputRejectedException(Map<String, String> errors) {
-        super("One or more items cannot be packed");
+        this("One or more items cannot be packed", errors);
+    }
+
+    public PackingInputRejectedException(String message, Map<String, String> errors) {
+        super(message);
         this.errors = Collections.unmodifiableMap(new LinkedHashMap<>(errors));
     }
 
