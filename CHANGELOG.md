@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.10.0...v1.11.0) (2026-11-30)
+
+
+### Features
+
+* limit packing jobs per person and show queue position ([#124](https://github.com/Peczenko/3d-packing-backend/issues/124)) ([956234e](https://github.com/Peczenko/3d-packing-backend/commit/956234e738e33e703330cd80c510ad73931f0600))
+
+
+### Chores & Dependencies
+
+* release v1.10.0 ([#123](https://github.com/Peczenko/3d-packing-backend/issues/123)) ([9758b3e](https://github.com/Peczenko/3d-packing-backend/commit/9758b3edcaddbe704423db8d483dd0156f2d1b19))
+
 ## [1.10.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.9.0...v1.10.0) (2026-11-29)
 
 
