@@ -74,6 +74,7 @@ final class PackingJobQueries {
                                   record.get(PACKING_JOBS.BIN_COUNT),
                                   PackingJobRecordMapper.resultBinsOf(record),
                                   input == null ? null : PackingJobInputView.of(input, record.get(PACKING_JOBS.MAX_RUNTIME_SECONDS)),
-                                  PackingJobRecordMapper.previewOf(record));
+                                  PackingJobRecordMapper.previewOf(record),
+                                  null);
     }
 }

@@ -12,6 +12,8 @@ public record PackingJobResponse(
         UUID id,
         UUID projectId,
         PackingJobStatus status,
+        Integer queuePosition,
+        Integer jobsRunning,
         String engineVersion,
         String engineChecksum,
         Instant createdAt,
@@ -28,10 +30,13 @@ public record PackingJobResponse(
         PackingJobPreviewResponse preview) {
 
     public static PackingJobResponse from(PackingJobView view) {
+        PackingJobView.QueuePosition queue = view.queue();
         return new PackingJobResponse(
                                       view.id(),
                                       view.projectId(),
                                       view.status(),
+                                      queue == null ? null : queue.position(),
+                                      queue == null ? null : queue.jobsRunning(),
                                       view.engineVersion(),
                                       view.engineChecksum(),
                                       view.createdAt(),

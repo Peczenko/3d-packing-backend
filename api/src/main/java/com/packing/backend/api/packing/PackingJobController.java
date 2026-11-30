@@ -53,6 +53,11 @@ public class PackingJobController {
                  headers = @Header(name = HttpHeaders.LOCATION,
                                    description = "URL of the queued job",
                                    schema = @Schema(type = "string", format = "uri")))
+    @ApiResponse(responseCode = "429",
+                 description = "The caller has too many jobs waiting or running, or started too many in the last hour; see GET /api/v1/packing/quota",
+                 headers = @Header(name = HttpHeaders.RETRY_AFTER,
+                                   description = "Seconds until the hourly limit allows another job, when that is what blocks it",
+                                   schema = @Schema(type = "integer")))
     public ResponseEntity<PackingJobResponse> create(@CurrentUser AuthenticatedUser caller,
                                                      @PathVariable UUID projectId,
                                                      @RequestBody JsonNode body) {
