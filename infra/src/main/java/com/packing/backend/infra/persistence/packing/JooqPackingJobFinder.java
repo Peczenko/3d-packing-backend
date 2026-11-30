@@ -2,6 +2,8 @@ package com.packing.backend.infra.persistence.packing;
 
 import com.packing.backend.core.packing.PackingJobListCriteria;
 import com.packing.backend.core.packing.PackingJobView;
+import com.packing.backend.core.packing.PackingJobView.QueuePosition;
+import com.packing.backend.core.packing.PackingUsage;
 import com.packing.backend.core.packing.port.out.PackingJobFinder;
 import com.packing.backend.core.shared.Page;
 import com.packing.backend.core.shared.SortDirection;
@@ -9,23 +11,33 @@ import com.packing.backend.domain.packing.PackingJobId;
 import com.packing.backend.domain.packing.PackingJobStatus;
 import com.packing.backend.domain.project.ProjectId;
 import com.packing.backend.domain.user.UserId;
+import com.packing.backend.domain.user.UserRole;
+import com.packing.backend.infra.persistence.jooq.tables.PackingJobs;
 import com.packing.backend.infra.persistence.shared.Paging;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
 import org.jooq.Condition;
 import org.jooq.Field;
+import org.jooq.Record2;
 import org.jooq.SortField;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static com.packing.backend.infra.persistence.jooq.tables.PackingJobs.PACKING_JOBS;
+import static com.packing.backend.infra.persistence.jooq.tables.Users.USERS;
 import static com.packing.backend.infra.persistence.packing.PackingJobQueries.SEARCH_TEXT;
 import static com.packing.backend.infra.persistence.packing.PackingJobQueries.STATUS_RANK;
 import static com.packing.backend.infra.persistence.shared.JooqConditions.instantRange;
+import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.lower;
+import static org.jooq.impl.DSL.row;
+import static org.jooq.impl.DSL.selectCount;
 
 @Repository
 @RequiredArgsConstructor
@@ -40,13 +52,14 @@ public class JooqPackingJobFinder implements PackingJobFinder {
         List<SortField<?>> orderBy = List.of(
                                              order(primarySort(criteria.sort()), criteria.direction(), isNullable(criteria.sort())),
                                              order(PACKING_JOBS.ID, criteria.direction(), false));
-        return Paging.fetch(dsl,
-                            dsl.select(PackingJobQueries.VIEW_FIELDS)
-                               .from(PACKING_JOBS)
-                               .where(condition),
-                            orderBy,
-                            criteria.page(),
-                            PackingJobQueries::toView);
+        Page<PackingJobView> page = Paging.fetch(dsl,
+                                                 dsl.select(PackingJobQueries.VIEW_FIELDS)
+                                                    .from(PACKING_JOBS)
+                                                    .where(condition),
+                                                 orderBy,
+                                                 criteria.page(),
+                                                 PackingJobQueries::toView);
+        return new Page<>(withQueuePositions(page.content()), page.page(), page.size(), page.totalElements());
     }
 
     private static Condition listCondition(ProjectId projectId, PackingJobListCriteria criteria) {
@@ -96,7 +109,40 @@ public class JooqPackingJobFinder implements PackingJobFinder {
                   .from(PACKING_JOBS)
                   .where(PackingJobQueries.inProject(projectId)
                                           .and(PACKING_JOBS.ID.eq(jobId)))
-                  .fetchOptional(PackingJobQueries::toView);
+                  .fetchOptional(PackingJobQueries::toView)
+                  .map(view -> withQueuePositions(List.of(view)).getFirst());
+    }
+
+    private List<PackingJobView> withQueuePositions(List<PackingJobView> views) {
+        List<PackingJobId> queued = views.stream()
+                                         .filter(view -> view.status() == PackingJobStatus.QUEUED)
+                                         .map(view -> new PackingJobId(view.id()))
+                                         .toList();
+        if (queued.isEmpty()) {
+            return views;
+        }
+        Map<UUID, QueuePosition> positions = queuePositions(queued);
+        return views.stream()
+                    .map(view -> view.withQueue(positions.get(view.id())))
+                    .toList();
+    }
+
+    private Map<UUID, QueuePosition> queuePositions(List<PackingJobId> jobIds) {
+        PackingJobs ahead = PACKING_JOBS.as("ahead");
+        PackingJobs running = PACKING_JOBS.as("running");
+        Field<Integer> position = field(selectCount().from(ahead)
+                                                     .where(ahead.STATUS.eq(PackingJobStatus.QUEUED)
+                                                                        .and(row(ahead.CREATED_AT, ahead.ID).lt(PACKING_JOBS.CREATED_AT,
+                                                                                                                PACKING_JOBS.ID)))).plus(1);
+        Field<Integer> jobsRunning = field(selectCount().from(running)
+                                                        .where(running.STATUS.eq(PackingJobStatus.RUNNING)));
+        return dsl.select(PACKING_JOBS.ID, position, jobsRunning)
+                  .from(PACKING_JOBS)
+                  .where(PACKING_JOBS.ID.in(jobIds)
+                                        .and(PACKING_JOBS.STATUS.eq(PackingJobStatus.QUEUED)))
+                  .fetchMap(record -> record.value1()
+                                            .value(),
+                            record -> new QueuePosition(record.value2(), record.value3()));
     }
 
     @Override
@@ -132,5 +178,24 @@ public class JooqPackingJobFinder implements PackingJobFinder {
                   .orderBy(PACKING_JOBS.CREATED_AT.asc(), PACKING_JOBS.ID.asc())
                   .limit(limit)
                   .fetch(PACKING_JOBS.ID);
+    }
+
+    @Override
+    public PackingUsage usageOf(UserId userId, Instant windowStart) {
+        Field<Integer> activeJobs = field(selectCount().from(PACKING_JOBS)
+                                                       .where(PACKING_JOBS.CREATED_BY.eq(userId)
+                                                                                     .and(PACKING_JOBS.STATUS.in(PackingJobStatus.QUEUED,
+                                                                                                                 PackingJobStatus.RUNNING))));
+        Record2<UserRole, Integer> user = dsl.select(USERS.ROLE, activeJobs)
+                                             .from(USERS)
+                                             .where(USERS.ID.eq(userId))
+                                             .fetchSingle();
+        List<Instant> createdInWindow = dsl.select(PACKING_JOBS.CREATED_AT)
+                                           .from(PACKING_JOBS)
+                                           .where(PACKING_JOBS.CREATED_BY.eq(userId)
+                                                                         .and(PACKING_JOBS.CREATED_AT.ge(windowStart)))
+                                           .orderBy(PACKING_JOBS.CREATED_AT)
+                                           .fetch(PACKING_JOBS.CREATED_AT);
+        return new PackingUsage(user.value1(), user.value2(), createdInWindow);
     }
 }

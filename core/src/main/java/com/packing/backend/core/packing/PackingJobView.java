@@ -27,5 +27,31 @@ public record PackingJobView(
         int binCount,
         List<ResultBin> resultBins,
         PackingJobInputView input,
-        PackingPreview preview) {
+        PackingPreview preview,
+        QueuePosition queue) {
+
+    public PackingJobView withQueue(QueuePosition position) {
+        return new PackingJobView(id,
+                                  projectId,
+                                  status,
+                                  engineVersion,
+                                  engineChecksum,
+                                  createdAt,
+                                  startedAt,
+                                  finishedAt,
+                                  failureReason,
+                                  resultStatus,
+                                  resultFileName,
+                                  resultContentType,
+                                  resultSizeBytes,
+                                  resultChecksum,
+                                  binCount,
+                                  resultBins,
+                                  input,
+                                  preview,
+                                  position);
+    }
+
+    public record QueuePosition(int position, int jobsRunning) {
+    }
 }

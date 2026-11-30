@@ -14,6 +14,7 @@ import com.packing.backend.core.project.ProjectAccessGuard;
 import com.packing.backend.core.project.port.out.ProjectAccessLookup.ProjectAccess;
 import com.packing.backend.core.shared.Page;
 import com.packing.backend.core.shared.TemporaryUrl;
+import com.packing.backend.core.shared.port.out.ActiveUserLookup;
 import com.packing.backend.core.shared.port.out.DomainEventPublisher;
 import com.packing.backend.domain.file.FileId;
 import com.packing.backend.domain.file.ModelContent;
@@ -31,6 +32,9 @@ import com.packing.backend.domain.project.ProjectId;
 import com.packing.backend.domain.project.ProjectPermission;
 import com.packing.backend.domain.shared.ResourceConflictException;
 import com.packing.backend.domain.shared.ResourceNotFoundException;
+import com.packing.backend.domain.user.FirebaseUid;
+import com.packing.backend.domain.user.UserId;
+import com.packing.backend.domain.user.UserNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -38,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +67,8 @@ public class PackingJobApplicationService {
     private final PackingJobArtifactStore artifacts;
     private final PackingInputSchema      schema;
     private final FileRepository          files;
+    private final ActiveUserLookup        activeUsers;
+    private final PackingQuota            quota;
     private final Clock                   clock;
 
     public PackingJobView create(CreatePackingJobCommand command) {
@@ -70,12 +77,17 @@ public class PackingJobApplicationService {
         PackingInput input = new PackingInput(validated.schemaVersion(),
                                               resolveItems(project.projectId(), validated.items()),
                                               validated.parameters());
+        Instant now = clock.instant();
+        jobs.lockSubmissionsBy(project.userId());
+        PackingUsage usage = finder.usageOf(project.userId(), PackingQuota.windowStart(now));
+        quota.requireRuntimeAllowed(usage.role(), validated.maxRuntimeSeconds());
+        quota.requireSubmittable(usage, now);
         PackingJob job = PackingJob.queue(PackingJobId.generate(),
                                           project.projectId(),
                                           project.userId(),
                                           input,
                                           validated.maxRuntimeSeconds(),
-                                          clock.instant());
+                                          now);
         jobs.save(job);
         events.publishAll(job.pullDomainEvents());
         return requireView(project.projectId(), job.id());
@@ -95,6 +107,14 @@ public class PackingJobApplicationService {
     @Transactional(propagation = Propagation.SUPPORTS)
     public PackingInputSchema.SchemaDocument inputSchema() {
         return schema.document();
+    }
+
+    @Transactional(readOnly = true)
+    public PackingQuotaView quota(String firebaseUid) {
+        FirebaseUid uid = new FirebaseUid(firebaseUid);
+        UserId userId = activeUsers.findActiveUser(uid)
+                                   .orElseThrow(() -> UserNotFoundException.byFirebaseUid(uid));
+        return quota.viewOf(usageOf(userId));
     }
 
     @Transactional(readOnly = true)
@@ -149,25 +169,27 @@ public class PackingJobApplicationService {
     public PackingJobDraft draft(DraftQuery query) {
         ProjectAccess project = access.require(query.firebaseUid(), query.projectId(), ProjectPermission.READ);
         ProjectId projectId = project.projectId();
+        long runtimeCap = quota.maxRuntimeSecondsFor(usageOf(project.userId()).role());
         if (query.fromJobId() != null) {
             PackingJobView selected = requireView(projectId, new PackingJobId(query.fromJobId()));
             if (selected.input() == null) {
                 throw new ResourceConflictException("This job predates structured input and cannot be re-run");
             }
-            return draftFrom(DraftSource.SELECTED_JOB, selected, projectId);
+            return draftFrom(DraftSource.SELECTED_JOB, selected, projectId, runtimeCap);
         }
         Optional<PackingJobView> own = finder.latestOwnInProject(projectId, project.userId());
         if (own.isPresent()) {
-            return draftFrom(DraftSource.LAST_OWN_JOB, own.get(), projectId);
+            return draftFrom(DraftSource.LAST_OWN_JOB, own.get(), projectId, runtimeCap);
         }
         Optional<PackingJobView> latest = finder.latestInProject(projectId);
         if (latest.isPresent()) {
-            return draftFrom(DraftSource.LAST_PROJECT_JOB, latest.get(), projectId);
+            return draftFrom(DraftSource.LAST_PROJECT_JOB, latest.get(), projectId, runtimeCap);
         }
-        return new PackingJobDraft(DraftSource.DEFAULTS, null, inputView(schema.defaults(), List.of()), List.of(), List.of());
+        Settings defaults = capped(new Reconciled(schema.defaults(), List.of()), runtimeCap).settings();
+        return new PackingJobDraft(DraftSource.DEFAULTS, null, inputView(defaults, List.of()), List.of(), List.of());
     }
 
-    private PackingJobDraft draftFrom(DraftSource source, PackingJobView job, ProjectId projectId) {
+    private PackingJobDraft draftFrom(DraftSource source, PackingJobView job, ProjectId projectId, long runtimeCap) {
         PackingJobInputView stored = job.input();
         Set<ModelFormat> accepted = schema.acceptedFormats();
         List<PackingJobInputView.Item> kept = new ArrayList<>();
@@ -184,9 +206,26 @@ public class PackingJobApplicationService {
                 omitted.add(new OmittedItem(item.fileId(), item.fileName()));
             }
         }
-        Reconciled settings = schema.reconcile(new Settings(stored.maxRuntimeSeconds(),
-                                                            new PackingParameters(stored.parametersJson())));
+        Reconciled settings = capped(schema.reconcile(new Settings(stored.maxRuntimeSeconds(),
+                                                                   new PackingParameters(stored.parametersJson()))),
+                                     runtimeCap);
         return new PackingJobDraft(source, job.id(), inputView(settings.settings(), kept), omitted, settings.resetFields());
+    }
+
+    private static Reconciled capped(Reconciled reconciled, long runtimeCap) {
+        Settings settings = reconciled.settings();
+        if (settings.maxRuntimeSeconds() <= runtimeCap) {
+            return reconciled;
+        }
+        List<String> reset = new ArrayList<>(reconciled.resetFields());
+        if (!reset.contains(PackingQuota.MAX_RUNTIME_POINTER)) {
+            reset.add(PackingQuota.MAX_RUNTIME_POINTER);
+        }
+        return new Reconciled(new Settings(runtimeCap, settings.parameters()), reset);
+    }
+
+    private PackingUsage usageOf(UserId userId) {
+        return finder.usageOf(userId, PackingQuota.windowStart(clock.instant()));
     }
 
     private PackingJobInputView inputView(Settings settings, List<PackingJobInputView.Item> items) {

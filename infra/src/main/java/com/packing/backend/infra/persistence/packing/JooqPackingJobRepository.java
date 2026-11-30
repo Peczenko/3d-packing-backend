@@ -3,6 +3,7 @@ package com.packing.backend.infra.persistence.packing;
 import com.packing.backend.core.packing.port.out.PackingJobRepository;
 import com.packing.backend.domain.packing.PackingJob;
 import com.packing.backend.domain.packing.PackingJobId;
+import com.packing.backend.domain.user.UserId;
 import com.packing.backend.infra.persistence.shared.AggregateWriter;
 import lombok.RequiredArgsConstructor;
 import org.jooq.DSLContext;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import java.util.Optional;
 
 import static com.packing.backend.infra.persistence.jooq.tables.PackingJobs.PACKING_JOBS;
+import static com.packing.backend.infra.persistence.jooq.tables.Users.USERS;
 
 @Repository
 @RequiredArgsConstructor
@@ -37,5 +39,14 @@ public class JooqPackingJobRepository implements PackingJobRepository {
                   .where(PACKING_JOBS.ID.eq(id))
                   .fetchOptional()
                   .map(PackingJobRecordMapper::toDomain);
+    }
+
+    @Override
+    public void lockSubmissionsBy(UserId userId) {
+        dsl.select(USERS.ID)
+           .from(USERS)
+           .where(USERS.ID.eq(userId))
+           .forNoKeyUpdate()
+           .fetch();
     }
 }
