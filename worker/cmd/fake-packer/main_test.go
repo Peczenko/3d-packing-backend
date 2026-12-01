@@ -90,6 +90,10 @@ func TestMissingOrInvalidArgumentsExitTwo(t *testing.T) {
 		{"zero --width", append(packerArgs("10", "out.obj"), "--width", "0", cube)},
 		{"negative --gap", append(packerArgs("10", "out.obj"), "--gap", "-1", cube)},
 		{"unknown --algorithm", append(packerArgs("10", "out.obj"), "--algorithm", "greedy", cube)},
+		{"unknown --objective", append(packerArgs("10", "out.obj"), "--objective", "volume", cube)},
+		{"unknown --rotations", append(packerArgs("10", "out.obj"), "--rotations", "axis", cube)},
+		{"--height with the height objective", append(packerArgs("10", "out.obj"), "--objective", "height", cube)},
+		{"height objective without --length", []string{"-t", "10", "-o", "out.obj", "--objective", "height", "--width", "1", cube}},
 		{"--seed over 32 bits", append(packerArgs("10", "out.obj"), "--seed", "4294967296", cube)},
 		{"unrecognised flag", append(packerArgs("10", "out.obj"), "-s", "7", cube)},
 	} {
@@ -242,6 +246,19 @@ func TestWritesAManifestNamingTheOutputAsTheOnlyBin(t *testing.T) {
 		t.Fatalf("manifest = %d bins %q, want one bin naming %s", count, objs, absolute)
 	}
 	mustNotExist(t, filepath.Join(filepath.Dir(outputPath), "packed-bin-001.obj"))
+}
+
+func TestTheHeightObjectivePacksWithoutAContainerHeight(t *testing.T) {
+	outputPath := filepath.Join(t.TempDir(), "packed.obj")
+	args := []string{"-t", "10", "-o", outputPath, "--objective", "height", "--rotations", "orthogonal", "--width", "10", "--length", "10", cubePath()}
+
+	var stderr bytes.Buffer
+	if code := run(args, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, stderr.String())
+	}
+	if count, _ := readManifest(t, outputPath); count != 1 {
+		t.Fatalf("manifest lists %d bins, want 1", count)
+	}
 }
 
 func TestBinDirectivesSplitTheResultIntoOneFilePerBin(t *testing.T) {

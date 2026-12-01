@@ -16,16 +16,23 @@ var AcceptedFormats = map[string]string{
 
 const maxSeed = math.MaxUint32
 
-var algorithms = []string{"anneal", "constructive"}
+type ParameterFlag func(value json.RawMessage, parameters map[string]json.RawMessage) ([]string, error)
 
-var ParameterFlags = map[string]func(json.RawMessage) ([]string, error){
-	"algorithm": algorithmFlag,
+var ParameterFlags = map[string]ParameterFlag{
+	"algorithm": choiceFlag("--algorithm", "anneal", "constructive"),
 	"container": containerFlags,
 	"gap":       gapFlag,
+	"objective": choiceFlag("--objective", "bins", "height"),
+	"rotations": choiceFlag("--rotations", "free", "orthogonal"),
 	"seed":      seedFlag,
 }
 
-func containerFlags(raw json.RawMessage) ([]string, error) {
+func heightObjective(parameters map[string]json.RawMessage) bool {
+	var objective string
+	return json.Unmarshal(parameters["objective"], &objective) == nil && objective == "height"
+}
+
+func containerFlags(raw json.RawMessage, parameters map[string]json.RawMessage) ([]string, error) {
 	var size struct {
 		Width  *float64 `json:"width"`
 		Length *float64 `json:"length"`
@@ -36,11 +43,15 @@ func containerFlags(raw json.RawMessage) ([]string, error) {
 	if err := decoder.Decode(&size); err != nil {
 		return nil, fmt.Errorf("must be an object of width, length and height: %w", err)
 	}
-	var args []string
-	for _, dimension := range []struct {
+	dimensions := []struct {
 		name  string
 		value *float64
-	}{{"width", size.Width}, {"length", size.Length}, {"height", size.Height}} {
+	}{{"width", size.Width}, {"length", size.Length}, {"height", size.Height}}
+	if heightObjective(parameters) {
+		dimensions = dimensions[:2]
+	}
+	var args []string
+	for _, dimension := range dimensions {
 		if dimension.value == nil || !(*dimension.value > 0) {
 			return nil, fmt.Errorf("%s must be a positive number", dimension.name)
 		}
@@ -49,7 +60,7 @@ func containerFlags(raw json.RawMessage) ([]string, error) {
 	return args, nil
 }
 
-func gapFlag(raw json.RawMessage) ([]string, error) {
+func gapFlag(raw json.RawMessage, _ map[string]json.RawMessage) ([]string, error) {
 	var gap *float64
 	if err := json.Unmarshal(raw, &gap); err != nil || gap == nil || *gap < 0 {
 		return nil, errors.New("must be a non-negative number")
@@ -57,15 +68,17 @@ func gapFlag(raw json.RawMessage) ([]string, error) {
 	return []string{"--gap", formatNumber(*gap)}, nil
 }
 
-func algorithmFlag(raw json.RawMessage) ([]string, error) {
-	var algorithm string
-	if err := json.Unmarshal(raw, &algorithm); err != nil || !slices.Contains(algorithms, algorithm) {
-		return nil, fmt.Errorf("must be one of %q", algorithms)
+func choiceFlag(flag string, choices ...string) ParameterFlag {
+	return func(raw json.RawMessage, _ map[string]json.RawMessage) ([]string, error) {
+		var choice string
+		if err := json.Unmarshal(raw, &choice); err != nil || !slices.Contains(choices, choice) {
+			return nil, fmt.Errorf("must be one of %q", choices)
+		}
+		return []string{flag, choice}, nil
 	}
-	return []string{"--algorithm", algorithm}, nil
 }
 
-func seedFlag(raw json.RawMessage) ([]string, error) {
+func seedFlag(raw json.RawMessage, _ map[string]json.RawMessage) ([]string, error) {
 	var seed *float64
 	if err := json.Unmarshal(raw, &seed); err != nil || seed == nil || *seed < 0 || *seed > maxSeed || *seed != math.Trunc(*seed) {
 		return nil, fmt.Errorf("must be an integer between 0 and %d", uint64(maxSeed))
@@ -94,7 +107,7 @@ func ParameterArgs(parameters json.RawMessage) ([]string, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: unknown parameter %q", ErrInvalidParameters, name)
 		}
-		tokens, err := flag(values[name])
+		tokens, err := flag(values[name], values)
 		if err != nil {
 			return nil, fmt.Errorf("%w: parameter %q: %w", ErrInvalidParameters, name, err)
 		}

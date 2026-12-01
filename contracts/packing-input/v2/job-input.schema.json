@@ -44,10 +44,17 @@
       "additionalProperties": false,
       "default": {},
       "properties": {
+        "objective": {
+          "type": "string",
+          "enum": ["bins", "height"],
+          "default": "bins",
+          "title": "Objective",
+          "description": "bins: use as few containers as possible. height: put everything in one container of the given width and length, with no height limit, and keep the stack as low as possible."
+        },
         "container": {
           "type": "object",
           "title": "Container",
-          "description": "Size of each container, in the units of the models. The solver uses as few containers as it can.",
+          "description": "Size of each container, in the units of the models. The height objective uses only the width and length.",
           "additionalProperties": false,
           "default": {},
           "properties": {
@@ -62,6 +69,13 @@
           "default": 0,
           "title": "Gap",
           "description": "Minimum distance between the surfaces of two models, in the units of the models. Container walls need none."
+        },
+        "rotations": {
+          "type": "string",
+          "enum": ["free", "orthogonal"],
+          "default": "free",
+          "title": "Rotations",
+          "description": "free: any orientation. orthogonal: only the 24 right-angle orientations, so faces parallel to an axis stay parallel to one."
         },
         "algorithm": {
           "type": "string",
