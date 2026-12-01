@@ -32,7 +32,7 @@ class JsonSchemaPackingInputSchemaTest {
     private static final FileId FILE    = new FileId(UUID.fromString(FILE_ID));
 
     private static final PackingParameters DEFAULT_PARAMETERS = new PackingParameters(
-                                                                                      "{\"container\":{\"width\":200,\"length\":200,\"height\":200},\"gap\":0,\"algorithm\":\"anneal\",\"seed\":42}");
+                                                                                      "{\"objective\":\"bins\",\"container\":{\"width\":200,\"length\":200,\"height\":200},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}");
 
     private final JsonSchemaPackingInputSchema schema = new JsonSchemaPackingInputSchema(new ObjectMapper());
     private final JsonSchemaPackingInputSchema richer = new JsonSchemaPackingInputSchema(new ObjectMapper(),
@@ -208,7 +208,7 @@ class JsonSchemaPackingInputSchemaTest {
     void completesAPartlyGivenContainerFromItsDefaults() throws Exception {
         ValidatedInput input = schema.validate("{\"items\":[{\"fileId\":\"" + FILE_ID + "\"}],\"parameters\":{\"container\":{\"width\":0.4}}}");
 
-        JSONAssert.assertEquals("{\"container\":{\"width\":0.4,\"length\":200,\"height\":200},\"gap\":0,\"algorithm\":\"anneal\",\"seed\":42}",
+        JSONAssert.assertEquals("{\"objective\":\"bins\",\"container\":{\"width\":0.4,\"length\":200,\"height\":200},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}",
                                 input.parameters()
                                      .json(),
                                 JSONCompareMode.STRICT);
@@ -218,11 +218,13 @@ class JsonSchemaPackingInputSchemaTest {
     void rejectsEngineOptionsThePackerWouldRefuse() {
         assertThatThrownBy(() -> schema.validate("""
             {"items":[{"fileId":"%s"}],
-             "parameters":{"container":{"width":0,"length":-1},"gap":-0.5,"algorithm":"greedy","seed":4294967296}}""".formatted(FILE_ID)))
+             "parameters":{"objective":"volume","container":{"width":0,"length":-1},"gap":-0.5,"rotations":"axis","algorithm":"greedy","seed":4294967296}}""".formatted(FILE_ID)))
                                                                                                                                           .isInstanceOfSatisfying(PackingInputInvalidException.class,
-                                                                                                                                                                  e -> assertThat(e.errors()).containsOnlyKeys("/parameters/container/width",
+                                                                                                                                                                  e -> assertThat(e.errors()).containsOnlyKeys("/parameters/objective",
+                                                                                                                                                                                                               "/parameters/container/width",
                                                                                                                                                                                                                "/parameters/container/length",
                                                                                                                                                                                                                "/parameters/gap",
+                                                                                                                                                                                                               "/parameters/rotations",
                                                                                                                                                                                                                "/parameters/algorithm",
                                                                                                                                                                                                                "/parameters/seed"));
     }

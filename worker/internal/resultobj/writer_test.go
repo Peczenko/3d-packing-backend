@@ -21,7 +21,7 @@ import (
 	"github.com/Peczenko/3d-packing-backend/worker/internal/pipeline"
 )
 
-const fixture = "testdata/packer-v0.0.5"
+const fixture = "testdata/packer-v0.0.6"
 
 type fixtureManifest struct {
 	Bins []struct {

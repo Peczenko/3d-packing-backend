@@ -64,10 +64,14 @@ func run(args []string, stderr io.Writer) int {
 	height := fs.Float64("height", 0, "container height (Z)")
 	gap := fs.Float64("gap", 0, "minimum surface clearance")
 	algorithm := fs.String("algorithm", "anneal", "anneal or constructive")
+	objective := fs.String("objective", "bins", "bins or height")
+	rotations := fs.String("rotations", "free", "free or orthogonal")
 	seed := fs.Uint64("seed", 42, "random seed")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
+	heightProvided := false
+	fs.Visit(func(f *flag.Flag) { heightProvided = heightProvided || f.Name == "height" })
 	inputs := fs.Args()
 	if *seconds <= 0 || (*outputPath == "" && *transformsPath == "") || len(inputs) == 0 {
 		fmt.Fprintln(stderr, "fake-packer: -t <seconds>, -o <output.obj> or -m <transforms.txt>, and at least one input OBJ are required")
@@ -79,12 +83,21 @@ func run(args []string, stderr io.Writer) int {
 			*manifestPath = *transformsPath + ".json"
 		}
 	}
-	if !(*width > 0) || !(*length > 0) || !(*height > 0) {
+	if *objective != "bins" && *objective != "height" {
+		fmt.Fprintln(stderr, "fake-packer: --objective must be bins or height")
+		return exitUsage
+	}
+	heightMode := *objective == "height"
+	if heightMode && heightProvided {
+		fmt.Fprintln(stderr, "fake-packer: omit --height for the open-height objective")
+		return exitUsage
+	}
+	if !(*width > 0) || !(*length > 0) || (!heightMode && !(*height > 0)) {
 		fmt.Fprintln(stderr, "fake-packer: specify positive --width, --height and --length")
 		return exitUsage
 	}
-	if *gap < 0 || (*algorithm != "anneal" && *algorithm != "constructive") || *seed > math.MaxUint32 {
-		fmt.Fprintln(stderr, "fake-packer: --gap must be non-negative, --algorithm anneal or constructive, --seed a 32-bit integer")
+	if *gap < 0 || (*algorithm != "anneal" && *algorithm != "constructive") || (*rotations != "free" && *rotations != "orthogonal") || *seed > math.MaxUint32 {
+		fmt.Fprintln(stderr, "fake-packer: --gap must be non-negative, --algorithm anneal or constructive, --rotations free or orthogonal, --seed a 32-bit integer")
 		return exitUsage
 	}
 

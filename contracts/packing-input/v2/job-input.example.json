@@ -2,8 +2,10 @@
   "schemaVersion": 2,
   "maxRuntimeSeconds": 120,
   "parameters": {
+    "objective": "bins",
     "container": { "width": 0.4, "length": 0.4, "height": 0.3 },
     "gap": 0.002,
+    "rotations": "orthogonal",
     "algorithm": "anneal",
     "seed": 42
   },
