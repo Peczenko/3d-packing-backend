@@ -219,14 +219,14 @@ class JsonSchemaPackingInputSchemaTest {
         assertThatThrownBy(() -> schema.validate("""
             {"items":[{"fileId":"%s"}],
              "parameters":{"objective":"volume","container":{"width":0,"length":-1},"gap":-0.5,"rotations":"axis","algorithm":"greedy","seed":4294967296}}""".formatted(FILE_ID)))
-                                                                                                                                          .isInstanceOfSatisfying(PackingInputInvalidException.class,
-                                                                                                                                                                  e -> assertThat(e.errors()).containsOnlyKeys("/parameters/objective",
-                                                                                                                                                                                                               "/parameters/container/width",
-                                                                                                                                                                                                               "/parameters/container/length",
-                                                                                                                                                                                                               "/parameters/gap",
-                                                                                                                                                                                                               "/parameters/rotations",
-                                                                                                                                                                                                               "/parameters/algorithm",
-                                                                                                                                                                                                               "/parameters/seed"));
+                                                                                                                                                                                  .isInstanceOfSatisfying(PackingInputInvalidException.class,
+                                                                                                                                                                                                          e -> assertThat(e.errors()).containsOnlyKeys("/parameters/objective",
+                                                                                                                                                                                                                                                       "/parameters/container/width",
+                                                                                                                                                                                                                                                       "/parameters/container/length",
+                                                                                                                                                                                                                                                       "/parameters/gap",
+                                                                                                                                                                                                                                                       "/parameters/rotations",
+                                                                                                                                                                                                                                                       "/parameters/algorithm",
+                                                                                                                                                                                                                                                       "/parameters/seed"));
     }
 
     @Test
