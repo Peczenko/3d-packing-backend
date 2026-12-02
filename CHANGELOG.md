@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.12.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.11.0...v1.12.0) (2026-12-01)
+
+
+### Features
+
+* run packer v0.0.6 with objective and rotations ([#128](https://github.com/Peczenko/3d-packing-backend/issues/128)) ([c63c0f4](https://github.com/Peczenko/3d-packing-backend/commit/c63c0f42f8d52c2bdf6bfd0d1f983618fd5a36cf))
+
+
+### Chores & Dependencies
+
+* sync master with dev ([#127](https://github.com/Peczenko/3d-packing-backend/issues/127)) ([0d2fa1e](https://github.com/Peczenko/3d-packing-backend/commit/0d2fa1e17333dc926f50127a7453cc97d881b525))
+
 ## [1.11.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.10.0...v1.11.0) (2026-11-30)
 
 
