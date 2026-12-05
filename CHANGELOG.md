@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.13.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.12.0...v1.13.0) (2026-12-05)
+
+
+### Features
+
+* raise packing job limits ([#132](https://github.com/Peczenko/3d-packing-backend/issues/132)) ([9a38fb1](https://github.com/Peczenko/3d-packing-backend/commit/9a38fb1033c637cb5888d4313e3ef117e5736afc))
+
+
+### CI/CD
+
+* authenticate packer download ([#133](https://github.com/Peczenko/3d-packing-backend/issues/133)) ([d4b344c](https://github.com/Peczenko/3d-packing-backend/commit/d4b344cc6754698ae41e2a4b01b41556b32e9e3d))
+
+
+### Chores & Dependencies
+
+* sync master with dev ([#131](https://github.com/Peczenko/3d-packing-backend/issues/131)) ([1f3ba50](https://github.com/Peczenko/3d-packing-backend/commit/1f3ba508c3e81467e0e09ed6b552f33077d4dc99))
+
 ## [1.12.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.11.0...v1.12.0) (2026-12-01)
 
 
