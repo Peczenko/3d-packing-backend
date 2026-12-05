@@ -62,7 +62,7 @@ class JsonSchemaPackingInputSchemaTest {
     void reportsEveryViolationByJsonPointer() {
         assertThatThrownBy(() -> schema.validate("""
             {"bogus":true,"maxRuntimeSeconds":0,"parameters":{"iterations":1},
-             "items":[{"fileId":"not-a-uuid","copies":101},{}]}"""))
+             "items":[{"fileId":"not-a-uuid","copies":201},{}]}"""))
                                                                     .isInstanceOfSatisfying(PackingInputInvalidException.class,
                                                                                             e -> {
                                                                                                 assertThat(e.errors()).containsOnlyKeys(
@@ -75,7 +75,7 @@ class JsonSchemaPackingInputSchemaTest {
                                                                                                 assertThat(e.errors()).contains(
                                                                                                                                 entry("/bogus", "is not allowed"),
                                                                                                                                 entry("/items/0/copies",
-                                                                                                                                      "must have a maximum value of 100"),
+                                                                                                                                      "must have a maximum value of 200"),
                                                                                                                                 entry("/items/1/fileId", "is required"),
                                                                                                                                 entry("/maxRuntimeSeconds",
                                                                                                                                       "must have a minimum value of 1"),
