@@ -106,4 +106,6 @@ jobs:
           fi
 
       - name: Build the worker image
-        run: docker build -f worker/Dockerfile -t packing-worker:ci .
+        env:
+          PACKER_TOKEN: ${{ secrets.PACKER_DOWNLOAD_TOKEN }}
+        run: docker build --secret id=packer_token,env=PACKER_TOKEN -f worker/Dockerfile -t packing-worker:ci .
