@@ -25,8 +25,8 @@ const (
 	MaxRuntimeSeconds = 7200
 	MaxItems          = 50
 	MinCopies         = 1
-	MaxCopies         = 100
-	MaxTotalCopies    = 200
+	MaxCopies         = 200
+	MaxTotalCopies    = 1000
 
 	storageKeyPrefix = "files/"
 )

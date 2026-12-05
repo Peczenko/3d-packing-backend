@@ -11,7 +11,7 @@ import java.util.Set;
 public record PackingInput(int schemaVersion, List<PackingItem> items, PackingParameters parameters) {
 
     public static final int MAX_ITEMS = 50;
-    public static final int MAX_TOTAL_COPIES = 200;
+    public static final int MAX_TOTAL_COPIES = 1000;
 
     public PackingInput {
         if (schemaVersion < 1) {

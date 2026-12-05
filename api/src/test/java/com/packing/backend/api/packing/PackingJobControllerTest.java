@@ -157,14 +157,14 @@ class PackingJobControllerTest {
     @Test
     void createReportsSchemaViolationsAs400ByPointer() throws Exception {
         authenticate();
-        when(jobs.create(any())).thenThrow(new PackingInputInvalidException(Map.of("/items/0/copies", "must have a maximum value of 100")));
+        when(jobs.create(any())).thenThrow(new PackingInputInvalidException(Map.of("/items/0/copies", "must have a maximum value of 200")));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/packing-jobs", PROJECT_ID)
                                                                                      .contentType(MediaType.APPLICATION_JSON)
                                                                                      .content(BODY))
                .andExpect(status().isBadRequest())
                .andExpect(jsonPath("$.title").value("Validation failed"))
-               .andExpect(jsonPath("$.errors['/items/0/copies']").value("must have a maximum value of 100"));
+               .andExpect(jsonPath("$.errors['/items/0/copies']").value("must have a maximum value of 200"));
     }
 
     @Test
