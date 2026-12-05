@@ -88,19 +88,19 @@ class PackingItemTest {
     }
 
     @Test
-    void acceptsOneToOneHundredCopies() {
+    void acceptsOneToTwoHundredCopies() {
         assertThat(PackingInputs.item("bunny.obj", 1)
                                 .copies()).isEqualTo(1);
-        assertThat(PackingInputs.item("bunny.obj", 100)
-                                .copies()).isEqualTo(100);
+        assertThat(PackingInputs.item("bunny.obj", 200)
+                                .copies()).isEqualTo(200);
     }
 
     @Test
-    void rejectsCopiesOutsideOneToOneHundred() {
-        for (int copies : new int[] { 0, 101 }) {
+    void rejectsCopiesOutsideOneToTwoHundred() {
+        for (int copies : new int[] { 0, 201 }) {
             assertThatThrownBy(() -> PackingInputs.item("bunny.obj", copies))
                                                                              .isInstanceOf(DomainRuleViolationException.class)
-                                                                             .hasMessage("copies must be between 1 and 100");
+                                                                             .hasMessage("copies must be between 1 and 200");
         }
     }
 }

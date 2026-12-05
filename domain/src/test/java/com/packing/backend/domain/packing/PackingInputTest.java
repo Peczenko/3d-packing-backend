@@ -16,9 +16,10 @@ class PackingInputTest {
 
     @Test
     void acceptsDistinctFilesUpToTheObjectBudget() {
-        PackingInput input = new PackingInput(1, List.of(item("a.obj", 100), item("b.obj", 100)), NO_PARAMETERS);
+        List<PackingItem> items = List.of(item("a.obj", 200), item("b.obj", 200), item("c.obj", 200), item("d.obj", 200), item("e.obj", 200));
+        PackingInput input = new PackingInput(1, items, NO_PARAMETERS);
 
-        assertThat(input.items()).hasSize(2);
+        assertThat(input.items()).hasSize(5);
         assertThat(input.parameters()).isEqualTo(new PackingParameters("{}"));
     }
 
@@ -56,12 +57,17 @@ class PackingInputTest {
     }
 
     @Test
-    void rejectsMoreThanTwoHundredObjectsInTotal() {
-        List<PackingItem> items = List.of(item("a.obj", 100), item("b.obj", 100), item("c.obj", 1));
+    void rejectsMoreThanOneThousandObjectsInTotal() {
+        List<PackingItem> items = List.of(item("a.obj", 200),
+                                          item("b.obj", 200),
+                                          item("c.obj", 200),
+                                          item("d.obj", 200),
+                                          item("e.obj", 200),
+                                          item("f.obj", 1));
 
         assertThatThrownBy(() -> new PackingInput(1, items, NO_PARAMETERS))
                                                                            .isInstanceOf(DomainRuleViolationException.class)
-                                                                           .hasMessage("A packing job may hold at most 200 objects; this one has 201");
+                                                                           .hasMessage("A packing job may hold at most 1000 objects; this one has 1001");
     }
 
     @Test

@@ -103,6 +103,8 @@ jobs:
         with:
           context: .
           file: worker/Dockerfile
+          secrets: |
+            packer_token=${{ secrets.PACKER_DOWNLOAD_TOKEN }}
           push: true
           tags: |
             ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}

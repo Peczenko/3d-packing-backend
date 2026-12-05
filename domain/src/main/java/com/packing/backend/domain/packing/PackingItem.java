@@ -19,7 +19,7 @@ public record PackingItem(FileId fileId,
         int copies) {
 
     public static final int MIN_COPIES = 1;
-    public static final int MAX_COPIES = 100;
+    public static final int MAX_COPIES = 200;
 
     public PackingItem {
         Objects.requireNonNull(fileId, "fileId");
