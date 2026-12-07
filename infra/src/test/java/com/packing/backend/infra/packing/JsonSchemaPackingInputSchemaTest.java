@@ -32,7 +32,7 @@ class JsonSchemaPackingInputSchemaTest {
     private static final FileId FILE    = new FileId(UUID.fromString(FILE_ID));
 
     private static final PackingParameters DEFAULT_PARAMETERS = new PackingParameters(
-                                                                                      "{\"objective\":\"bins\",\"container\":{\"width\":200,\"length\":200,\"height\":200},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}");
+                                                                                      "{\"objective\":\"bins\",\"container\":{\"width\":0.4,\"length\":0.4,\"height\":0.4},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}");
 
     private final JsonSchemaPackingInputSchema schema = new JsonSchemaPackingInputSchema(new ObjectMapper());
     private final JsonSchemaPackingInputSchema richer = new JsonSchemaPackingInputSchema(new ObjectMapper(),
@@ -206,9 +206,9 @@ class JsonSchemaPackingInputSchemaTest {
 
     @Test
     void completesAPartlyGivenContainerFromItsDefaults() throws Exception {
-        ValidatedInput input = schema.validate("{\"items\":[{\"fileId\":\"" + FILE_ID + "\"}],\"parameters\":{\"container\":{\"width\":0.4}}}");
+        ValidatedInput input = schema.validate("{\"items\":[{\"fileId\":\"" + FILE_ID + "\"}],\"parameters\":{\"container\":{\"width\":1.5}}}");
 
-        JSONAssert.assertEquals("{\"objective\":\"bins\",\"container\":{\"width\":0.4,\"length\":200,\"height\":200},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}",
+        JSONAssert.assertEquals("{\"objective\":\"bins\",\"container\":{\"width\":1.5,\"length\":0.4,\"height\":0.4},\"gap\":0,\"rotations\":\"free\",\"algorithm\":\"anneal\",\"seed\":42}",
                                 input.parameters()
                                      .json(),
                                 JSONCompareMode.STRICT);
