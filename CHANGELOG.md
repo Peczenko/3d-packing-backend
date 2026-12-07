@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.1](https://github.com/Peczenko/3d-packing-backend/compare/v1.13.0...v1.13.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* size the default container for the sample models ([25ac4fa](https://github.com/Peczenko/3d-packing-backend/commit/25ac4facf71efba751943ab717f1f1966b38530a))
+* size the default container for the sample models ([500bb81](https://github.com/Peczenko/3d-packing-backend/commit/500bb81df40b298482fe06703251c5c4a779d269))
+
 ## [1.13.0](https://github.com/Peczenko/3d-packing-backend/compare/v1.12.0...v1.13.0) (2026-12-05)
 
 
