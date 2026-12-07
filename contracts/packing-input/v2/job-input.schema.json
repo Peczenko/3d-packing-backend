@@ -58,9 +58,9 @@
           "additionalProperties": false,
           "default": {},
           "properties": {
-            "width": { "type": "number", "exclusiveMinimum": 0, "default": 200, "title": "Width (X)" },
-            "length": { "type": "number", "exclusiveMinimum": 0, "default": 200, "title": "Length (Y)" },
-            "height": { "type": "number", "exclusiveMinimum": 0, "default": 200, "title": "Height (Z)" }
+            "width": { "type": "number", "exclusiveMinimum": 0, "default": 0.4, "title": "Width (X)" },
+            "length": { "type": "number", "exclusiveMinimum": 0, "default": 0.4, "title": "Length (Y)" },
+            "height": { "type": "number", "exclusiveMinimum": 0, "default": 0.4, "title": "Height (Z)" }
           }
         },
         "gap": {
